@@ -19,6 +19,18 @@ export default defineConfig(() => {
   return {
     base:'/',
     plugins: [react(), tailwindcss()],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return;
+            if (id.includes('@firebase') || id.includes('/firebase/')) return 'firebase';
+            if (id.includes('/motion/') || id.includes('/motion-dom/') || id.includes('/motion-utils/')) return 'motion';
+            if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) return 'react';
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
