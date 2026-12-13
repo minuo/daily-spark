@@ -363,6 +363,214 @@ const drawPoemCard = (
   return canvas.toDataURL('image/png');
 };
 
+// Idiom shares: light 田字格 for each character, syllable-aligned pinyin, Chinese
+// line-break rules, faint bamboo filling the whitespace, minimal footer.
+const drawIdiomCard = (
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  data: ShareData,
+): string | null => {
+  const fontSerif = '"Noto Serif SC", "Songti SC", "SimSun", serif';
+  const fontSans = '"Inter", "PingFang SC", system-ui, sans-serif';
+  const W = canvas.width, H = canvas.height, M = 96;
+  const word = data.word || data.itemTitle || '每日成语';
+  const pinyin = data.pinyin || '';
+  const explanation = data.explanation || data.content || '';
+  const sourceRaw = (data.source || '').trim();
+  const sourceText = sourceRaw && sourceRaw !== '无' ? sourceRaw : '暂无确切出处';
+
+  // Chinese text should never start a line with closing punctuation.
+  const noLineStart = new Set([
+    '，', '。', '；', '：', '！', '？', '、', '）', '》', '」', '』', '】', '”', '’', '…', '—',
+    ',', '.', ';', ':', '!', '?', ')', ']',
+  ]);
+  const wrapText = (text: string, maxW: number): string[] => {
+    const out: string[] = [];
+    let line = '';
+    for (const ch of Array.from(text)) {
+      if (ctx.measureText(line + ch).width > maxW && line) {
+        if (noLineStart.has(ch)) {
+          const arr = Array.from(line);
+          let keep = arr.length - 1;
+          while (keep > 0 && (noLineStart.has(arr[keep]) || ctx.measureText(arr.slice(keep).join('') + ch).width > maxW)) keep--;
+          if (keep > 0) {
+            out.push(arr.slice(0, keep).join(''));
+            line = arr.slice(keep).join('') + ch;
+          } else {
+            out.push(line);
+            line = ch;
+          }
+        } else {
+          out.push(line);
+          line = ch;
+        }
+      } else {
+        line += ch;
+      }
+    }
+    if (line) out.push(line);
+    return out;
+  };
+
+  const fitText = (text: string, maxW: number, start: number, min: number, top: number, bottom: number, ratio: number) => {
+    let size = start, lines: string[] = [], gap = 0;
+    for (;;) {
+      ctx.font = `${size}px ${fontSerif}`;
+      lines = wrapText(text, maxW);
+      gap = Math.round(size * ratio);
+      if (top + lines.length * gap <= bottom || size <= min) break;
+      size -= 2;
+    }
+    return { size, lines, gap };
+  };
+
+  const clampLines = (lines: string[], max: number, maxW: number): string[] => {
+    if (lines.length <= max) return lines;
+    const out = lines.slice(0, max);
+    let last = out[max - 1];
+    while (last.length > 1 && ctx.measureText(last + '…').width > maxW) last = last.slice(0, -1);
+    out[max - 1] = last + '…';
+    return out;
+  };
+
+  const drawBamboo = (x: number, top: number, bottom: number, alpha: number) => {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = '#4B5A4E';
+    ctx.fillStyle = '#4B5A4E';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(x, top);
+    ctx.bezierCurveTo(x - 18, top + 320, x + 22, bottom - 320, x - 6, bottom);
+    ctx.stroke();
+    for (let y = top + 150; y < bottom; y += 210) {
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(x - 12, y); ctx.lineTo(x + 12, y); ctx.stroke();
+    }
+    const leaf = (lx: number, ly: number, len: number, angle: number) => {
+      ctx.save();
+      ctx.translate(lx, ly);
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(len * 0.45, -18, len, 0);
+      ctx.quadraticCurveTo(len * 0.45, 12, 0, 0);
+      ctx.fill();
+      ctx.restore();
+    };
+    leaf(x - 4, top + 260, 170, -0.42); leaf(x + 4, top + 330, 150, 0.38);
+    leaf(x + 2, top + 610, 190, -0.30); leaf(x - 8, top + 700, 160, 0.44);
+    leaf(x - 2, bottom - 260, 180, -0.36); leaf(x + 2, bottom - 190, 150, 0.34);
+    ctx.restore();
+  };
+
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#F3EDE0';
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = 'rgba(120,100,70,0.045)';
+  ctx.lineWidth = 1;
+  for (let x = 48; x < W; x += 90) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 48; y < H; y += 90) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#6E5B43';
+  ctx.font = `30px ${fontSerif}`;
+  ctx.fillText('微光在线 · 每日一词', M, 130);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#A8967E';
+  ctx.font = `26px ${fontSerif}`;
+  ctx.fillText('成语', W - M, 132);
+
+  drawBamboo(920, 620, 1480, 0.055);
+  drawBamboo(1000, 760, 1490, 0.04);
+
+  const chars = Array.from(word || '每日成语');
+  const pinyinParts = pinyin.trim().split(/\s+/);
+  const gap = 18;
+  const box = Math.min(126, Math.floor((W - 2 * M - gap * (chars.length - 1)) / chars.length));
+  const charSize = Math.min(104, Math.floor(box * 0.82));
+  const pinyinSize = Math.min(26, Math.floor(box * 0.22));
+  const wordY = 310;
+
+  chars.forEach((ch, i) => {
+    const bx = M + i * (box + gap);
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    ctx.fillRect(bx, wordY, box, box);
+    ctx.strokeStyle = '#C9B8A0';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(bx, wordY, box, box);
+    ctx.save();
+    ctx.setLineDash([10, 10]);
+    ctx.strokeStyle = 'rgba(150,125,95,0.34)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(bx + box / 2, wordY); ctx.lineTo(bx + box / 2, wordY + box);
+    ctx.moveTo(bx, wordY + box / 2); ctx.lineTo(bx + box, wordY + box / 2);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = '#8A7A64';
+    ctx.font = `${pinyinSize}px ${fontSans}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(pinyinParts[i] || '', bx + box / 2, wordY - 16);
+
+    ctx.fillStyle = '#2E2A24';
+    ctx.font = `bold ${charSize}px ${fontSerif}`;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(ch, bx + box / 2, wordY + box / 2 + 4);
+  });
+
+  const lineEnd = wordY + box + 40;
+  ctx.fillStyle = '#B23A2E';
+  ctx.fillRect(M, lineEnd, 64, 5);
+
+  ctx.fillStyle = '#B23A2E';
+  ctx.fillRect(M, lineEnd + 95, 12, 12);
+  ctx.fillStyle = '#8A7A64';
+  ctx.font = `26px ${fontSerif}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText('释义', M + 28, lineEnd + 86);
+
+  const fit = fitText(explanation, W - 2 * M, 58, 40, lineEnd + 150, 1370, 1.7);
+  ctx.fillStyle = '#1F1C18';
+  ctx.font = `${fit.size}px ${fontSerif}`;
+  fit.lines.forEach((l, i) => ctx.fillText(l, M, lineEnd + 150 + i * fit.gap));
+
+  const sy = 1430, sh = 170;
+  ctx.fillStyle = 'rgba(255,255,255,0.34)';
+  ctx.fillRect(M, sy, W - 2 * M, sh);
+  ctx.fillStyle = '#B23A2E';
+  ctx.fillRect(M, sy, 6, sh);
+  ctx.fillStyle = '#8A7A64';
+  ctx.font = `26px ${fontSerif}`;
+  ctx.fillText('出处', M + 36, sy + 28);
+  ctx.fillStyle = '#4A443A';
+  ctx.font = `30px ${fontSerif}`;
+  clampLines(wrapText(sourceText, W - 2 * M - 72), 2, W - 2 * M - 72)
+    .forEach((l, i) => ctx.fillText(l, M + 36, sy + 72 + i * 44));
+
+  ctx.strokeStyle = 'rgba(120,100,70,.34)';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(M, 1700); ctx.lineTo(W - M, 1700); ctx.stroke();
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#6E5B43';
+  ctx.font = `32px ${fontSerif}`;
+  ctx.fillText(`${word} · ${pinyin}`, M, 1740);
+  const now = new Date();
+  const ds = `${String(now.getMonth() + 1).padStart(2, '0')} · ${String(now.getDate()).padStart(2, '0')}`;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#8A7A64';
+  ctx.font = `30px ${fontSerif}`;
+  ctx.fillText(ds, W - M, 1742);
+
+  return canvas.toDataURL('image/png');
+};
+
 export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, data }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [selectedPreset, setSelectedPreset] = useState<PresetType>('cream');
@@ -388,6 +596,11 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, data })
       }
       if (data.type === 'poem') {
         const url = drawPoemCard(ctx, canvas, data);
+        if (isSubscribed && url) setImgUrl(url);
+        return;
+      }
+      if (data.type === 'idiom') {
+        const url = drawIdiomCard(ctx, canvas, data);
         if (isSubscribed && url) setImgUrl(url);
         return;
       }
@@ -839,13 +1052,15 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, data })
           <div className="flex-1 space-y-4">
              <div className="p-4 bg-theme-sec/50 border border-theme-border rounded-xl">
                <h3 className="text-sm font-semibold text-theme-primary mb-1">
-                 {data.type === 'book' ? '书籍卡片风格' : data.type === 'poem' ? '诗词卡片风格' : '日历排版风格'}
+                 {data.type === 'book' ? '书籍卡片风格' : data.type === 'poem' ? '诗词卡片风格' : data.type === 'idiom' ? '成语卡片风格' : '日历排版风格'}
                </h3>
                <p className="text-xs text-theme-muted">
                  {data.type === 'book'
                    ? '真实书封悬浮于微光晕染之上，择一色系收藏今日读到的句子。'
                    : data.type === 'poem'
                    ? '横排左对齐，宣纸远山留白，让诗句安静地落在纸上。'
+                   : data.type === 'idiom'
+                   ? '田字格排字，拼音逐字对齐，释义换行避开行首标点。'
                    : '灵感来自经典日历布局，配合优雅黑体与宋体排印。可用于社交媒体分享或收藏。'}
                </p>
              </div>
