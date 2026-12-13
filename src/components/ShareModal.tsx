@@ -229,6 +229,140 @@ const drawBookCard = async (
   return canvas.toDataURL('image/png');
 };
 
+// Poem shares: horizontal left-aligned layout on warm paper with a faint ink-wash
+// mountain range filling the lower whitespace. No seal, minimal footer.
+const drawPoemCard = (
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  data: ShareData,
+): string | null => {
+  const fontSerif = '"Noto Serif SC", "Songti SC", "SimSun", serif';
+  const W = canvas.width, H = canvas.height, M = 96;
+
+  const wrap = (text: string, maxW: number): string[] => {
+    const out: string[] = [];
+    let line = '';
+    for (const ch of Array.from(text)) {
+      if (ctx.measureText(line + ch).width > maxW && line) {
+        out.push(line);
+        line = ch;
+      } else {
+        line += ch;
+      }
+    }
+    if (line) out.push(line);
+    return out;
+  };
+
+  const drawMountains = (baseY: number, height: number, colorTop: string, colorBottom: string) => {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, baseY);
+    ctx.bezierCurveTo(W * 0.08, baseY - height * 0.5, W * 0.18, baseY - height * 0.95, W * 0.30, baseY - height * 0.62);
+    ctx.bezierCurveTo(W * 0.42, baseY - height * 0.32, W * 0.50, baseY - height * 1.15, W * 0.64, baseY - height * 0.75);
+    ctx.bezierCurveTo(W * 0.78, baseY - height * 0.40, W * 0.88, baseY - height * 0.88, W, baseY - height * 0.55);
+    ctx.lineTo(W, baseY + 300);
+    ctx.lineTo(0, baseY + 300);
+    ctx.closePath();
+    const g = ctx.createLinearGradient(0, baseY - height, 0, baseY + 120);
+    g.addColorStop(0, colorTop);
+    g.addColorStop(1, colorBottom);
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.restore();
+  };
+
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#F3EDE0';
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = 'rgba(120,100,70,0.045)';
+  ctx.lineWidth = 1;
+  for (let x = 48; x < W; x += 90) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let y = 48; y < H; y += 90) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+
+  const dynasty = data.dynasty || '';
+  const author = data.author || '';
+  const title = (data.title || '').replace(/[《》]/g, '');
+
+  // Header
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#6E5B43';
+  ctx.font = `30px ${fontSerif}`;
+  ctx.fillText('微光在线 · 每日一诗', M, 130);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#A8967E';
+  ctx.font = `26px ${fontSerif}`;
+  ctx.fillText(dynasty, W - M, 132);
+
+  // Title (horizontal, left aligned)
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#2E2A24';
+  ctx.font = `bold 84px ${fontSerif}`;
+  const titleLines = wrap(title, W - 2 * M);
+  titleLines.forEach((l, i) => ctx.fillText(l, M, 290 + i * 100));
+  const authorY = 290 + titleLines.length * 100 + 18;
+  ctx.fillStyle = '#8A7A64';
+  ctx.font = `32px ${fontSerif}`;
+  ctx.fillText(`${dynasty} · ${author}`, M, authorY);
+  ctx.fillStyle = '#B23A2E';
+  ctx.fillRect(M, authorY + 70, 64, 5);
+
+  // Ink-wash mountains behind the verse
+  drawMountains(1560, 520, 'rgba(90,105,115,0.13)', 'rgba(90,105,115,0.015)');
+  drawMountains(1560, 330, 'rgba(70,85,95,0.16)', 'rgba(70,85,95,0.02)');
+
+  // Verse: horizontal left-aligned, auto-fit so long poems never overflow
+  const normalized = (data.content || '').replace(/\\n/g, '\n');
+  const rows: string[] = [];
+  normalized.split('\n').forEach(ln => wrap(ln, W - 2 * M).forEach(w => rows.push(w)));
+  let fontSize = 62, gap = 118;
+  const bodyTop = authorY + 150, bodyBottom = 1520;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    ctx.font = `${fontSize}px ${fontSerif}`;
+    const longest = Math.max(1, ...rows.map(r => ctx.measureText(r).width));
+    if (longest <= W - 2 * M) break;
+    fontSize = Math.floor(fontSize * (W - 2 * M) / longest);
+  }
+  gap = Math.round(fontSize * 1.9);
+  for (let attempt = 0; attempt < 12; attempt++) {
+    if (bodyTop + rows.length * gap <= bodyBottom || fontSize <= 34) break;
+    fontSize -= 3;
+    gap = Math.round(fontSize * 1.9);
+  }
+  ctx.fillStyle = '#1F1C18';
+  ctx.font = `${fontSize}px ${fontSerif}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  rows.forEach((l, i) => ctx.fillText(l, M, bodyTop + i * gap));
+
+  // Footer: one line only, no seal / badge / slogan
+  ctx.strokeStyle = 'rgba(120,100,70,.34)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(M, 1580);
+  ctx.lineTo(W - M, 1580);
+  ctx.stroke();
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#6E5B43';
+  ctx.font = `32px ${fontSerif}`;
+  ctx.fillText(`《${title}》 · ${author}`, M, 1620);
+  const now = new Date();
+  const ds = `${String(now.getMonth() + 1).padStart(2, '0')} · ${String(now.getDate()).padStart(2, '0')}`;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#8A7A64';
+  ctx.font = `30px ${fontSerif}`;
+  ctx.fillText(ds, W - M, 1622);
+
+  return canvas.toDataURL('image/png');
+};
+
 export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, data }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [selectedPreset, setSelectedPreset] = useState<PresetType>('cream');
@@ -246,9 +380,14 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, data })
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
-      // Book shares use the new "微光晕染" layout; other types keep the almanac below.
+      // Book and poem use their dedicated layouts; other types keep the almanac below.
       if (data.type === 'book') {
         const url = await drawBookCard(ctx, canvas, data, selectedPreset, () => isSubscribed);
+        if (isSubscribed && url) setImgUrl(url);
+        return;
+      }
+      if (data.type === 'poem') {
+        const url = drawPoemCard(ctx, canvas, data);
         if (isSubscribed && url) setImgUrl(url);
         return;
       }
@@ -700,11 +839,13 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, data })
           <div className="flex-1 space-y-4">
              <div className="p-4 bg-theme-sec/50 border border-theme-border rounded-xl">
                <h3 className="text-sm font-semibold text-theme-primary mb-1">
-                 {data.type === 'book' ? '书籍卡片风格' : '日历排版风格'}
+                 {data.type === 'book' ? '书籍卡片风格' : data.type === 'poem' ? '诗词卡片风格' : '日历排版风格'}
                </h3>
                <p className="text-xs text-theme-muted">
                  {data.type === 'book'
                    ? '真实书封悬浮于微光晕染之上，择一色系收藏今日读到的句子。'
+                   : data.type === 'poem'
+                   ? '横排左对齐，宣纸远山留白，让诗句安静地落在纸上。'
                    : '灵感来自经典日历布局，配合优雅黑体与宋体排印。可用于社交媒体分享或收藏。'}
                </p>
              </div>
