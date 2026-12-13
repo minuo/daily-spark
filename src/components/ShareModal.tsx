@@ -41,6 +41,194 @@ const PRESETS: PresetStyle[] = [
   { id: 'classic', name: '水墨白 (Classic)', bgDesc: '简净双栏，经典留白', badgeClass: 'bg-white text-black border border-black' },
 ];
 
+// Book cards use a radial "微光晕染" wash. Each preset maps to a 3-stop glow ramp.
+interface BookPalette {
+  bg: string; light: string; mid: string; deep: string;
+  accent: string; title: string; quote: string; muted: string; dot: string;
+}
+const BOOK_PALETTES: Record<PresetType, BookPalette> = {
+  cream: { bg: '#FAF6EF', light: '#F4E3C8', mid: '#D9B98A', deep: '#B8925F', accent: '#9A7442', title: '#3B2E1E', quote: '#3a3022', muted: '#7a6b55', dot: '#B08D5B' },
+  dark: { bg: '#FAF6EF', light: '#BBD8ED', mid: '#5B9AC4', deep: '#2C679B', accent: '#3B6CB7', title: '#23324a', quote: '#2c2c2c', muted: '#7a7266', dot: '#8fa7c4' },
+  green: { bg: '#F6F7F0', light: '#CFE0C4', mid: '#8FB79A', deep: '#4E8065', accent: '#4A7C5F', title: '#22382C', quote: '#243026', muted: '#6b7d6c', dot: '#87A98E' },
+  sakura: { bg: '#FDF6F2', light: '#F6DDE0', mid: '#E5AFB8', deep: '#C07B8D', accent: '#B97080', title: '#3A1E47', quote: '#3a2833', muted: '#8a6b74', dot: '#C99AA8' },
+  classic: { bg: '#FAF6EF', light: '#E9E9E5', mid: '#C2C3BE', deep: '#8A8C86', accent: '#2C2C2C', title: '#222222', quote: '#2c2c2c', muted: '#6b6b6b', dot: '#9a9a94' },
+};
+
+// New A-style layout for book shares only. Other content types keep the original
+// one-page almanac design in drawAndSave below.
+const drawBookCard = async (
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  data: ShareData,
+  preset: PresetType,
+  isAlive: () => boolean,
+): Promise<string | null> => {
+  const c = BOOK_PALETTES[preset] || BOOK_PALETTES.dark;
+  const fontSerif = '"Noto Serif SC", "Songti SC", "SimSun", serif';
+  const fontSans = '"Inter", "PingFang SC", system-ui, sans-serif';
+  const W = canvas.width, H = canvas.height;
+
+  const resolveCover = (raw?: string): string | undefined => {
+    if (!raw) return undefined;
+    if (raw.startsWith('/covers/') || raw.startsWith('covers/')) return raw.startsWith('/') ? raw : `/${raw}`;
+    if (raw.includes('doubanio.com')) {
+      const f = raw.substring(raw.lastIndexOf('/') + 1);
+      if (f.endsWith('.jpg')) return `/covers/${f}`;
+    }
+    if (/^s\d+\.jpg$/.test(raw)) return `/covers/${raw}`;
+    return raw;
+  };
+  const fallbackCovers = ['s1070959.jpg', 's1008848.jpg', 's1015872.jpg', 's1070222.jpg'];
+  let hash = 0;
+  for (const ch of data.title || '') hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  const coverSrc = resolveCover(data.coverUrl) || `/covers/${fallbackCovers[hash % fallbackCovers.length]}`;
+
+  let cover: HTMLImageElement | null = null;
+  try {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = coverSrc;
+    await new Promise<void>((resolve) => {
+      img.onload = () => { cover = img; resolve(); };
+      img.onerror = () => { cover = null; resolve(); };
+    });
+  } catch { cover = null; }
+  if (!isAlive()) return null;
+
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = c.bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Header
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = c.accent;
+  ctx.font = `34px ${fontSerif}`;
+  ctx.fillText('微光在线', 92, 86);
+  const brandW = ctx.measureText('微光在线').width;
+  ctx.fillStyle = '#b8b0a2';
+  ctx.fillText('·', 92 + brandW + 16, 86);
+  const dotW = ctx.measureText('·').width;
+  ctx.fillStyle = c.accent;
+  ctx.fillText('一日一书', 92 + brandW + 16 + dotW + 16, 86);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#a89f90';
+  ctx.font = `30px ${fontSans}`;
+  ctx.fillText('VOL. 015', W - 92, 92);
+
+  // Glow wash
+  const ax = 80, ay = 236, aw = 920, ah = 940;
+  const cx = ax + aw / 2, cy = ay + ah * 0.42;
+  const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, 720);
+  grad.addColorStop(0, c.light);
+  grad.addColorStop(0.45, c.mid);
+  grad.addColorStop(1, c.deep);
+  ctx.fillStyle = grad;
+  ctx.fillRect(ax, ay, aw, ah);
+
+  ctx.save();
+  ctx.translate(cx, ay + ah / 2);
+  ctx.scale(1, 440 / 400);
+  const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, 400);
+  halo.addColorStop(0, 'rgba(255,255,255,0.42)');
+  halo.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(0, 0, 400, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  ([[70, 90, 20, 29], [392, 372, 14, 21]] as const).forEach(([sx, sy, r, rr]) => {
+    const px = ax + (sx / 460) * aw, py = ay + (sy / 470) * ah;
+    ctx.fillStyle = 'rgba(246,233,196,0.85)';
+    ctx.beginPath(); ctx.arc(px, py, r * 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(246,233,196,0.15)';
+    ctx.beginPath(); ctx.arc(px, py, rr * 2, 0, Math.PI * 2); ctx.fill();
+  });
+  ([[400, 96], [58, 356], [410, 200]] as const).forEach(([sx, sy]) => {
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    ctx.beginPath(); ctx.arc(ax + (sx / 460) * aw, ay + (sy / 470) * ah, 5, 0, Math.PI * 2); ctx.fill();
+  });
+
+  // Floating real cover
+  const cw = 448, ch = 672, bx = cx - cw / 2, by = ay + (ah - ch) / 2 + 12;
+  ctx.save();
+  ctx.shadowColor = 'rgba(8,40,70,0.45)';
+  ctx.shadowBlur = 68;
+  ctx.shadowOffsetY = 24;
+  if (cover) {
+    const s = Math.max(cw / cover.width, ch / cover.height);
+    const sw = cw / s, sh = ch / s;
+    const sx = (cover.width - sw) / 2, sy = (cover.height - sh) / 2;
+    ctx.drawImage(cover, sx, sy, sw, sh, bx, by, cw, ch);
+  } else {
+    ctx.fillStyle = c.deep;
+    ctx.fillRect(bx, by, cw, ch);
+  }
+  ctx.restore();
+
+  // Text block
+  const tx = 104, ty = 1206;
+  const title = (data.title || '').replace(/[《》]/g, '');
+  let ts = 132;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  do {
+    ctx.font = `bold ${ts}px ${fontSerif}`;
+    if (ctx.measureText(title).width <= 900) break;
+    ts -= 4;
+  } while (ts > 60);
+  ctx.fillStyle = c.title;
+  ctx.fillText(title, tx, ty);
+
+  const en = 'A BOOK A DAY';
+  ctx.fillStyle = c.dot;
+  ctx.font = `26px ${fontSans}`;
+  let ex = tx;
+  const enY = ty + ts + 24;
+  for (const ch of en) {
+    ctx.fillText(ch, ex, enY);
+    ex += ctx.measureText(ch).width + 11;
+  }
+
+  ctx.fillStyle = c.muted;
+  ctx.font = `36px ${fontSerif}`;
+  const auY = enY + 26 + 36;
+  ctx.fillText(data.author || '', tx, auY);
+
+  ctx.fillStyle = c.accent;
+  ctx.fillRect(tx, auY + 36 + 42, 104, 6);
+
+  ctx.fillStyle = c.quote;
+  ctx.font = `60px ${fontSerif}`;
+  const qY = auY + 36 + 42 + 6 + 38;
+  let line = '', yy = qY;
+  const maxW = 820, lh = 90;
+  for (const ch of Array.from(data.content || '')) {
+    if (ch === '\n') {
+      if (line) { ctx.fillText(line, tx, yy); line = ''; }
+      yy += lh;
+      continue;
+    }
+    if (ctx.measureText(line + ch).width > maxW && line) {
+      ctx.fillText(line, tx, yy); line = ch; yy += lh;
+    } else {
+      line += ch;
+    }
+  }
+  if (line) ctx.fillText(line, tx, yy);
+
+  const now = new Date();
+  const ds = `${String(now.getMonth() + 1).padStart(2, '0')} · ${String(now.getDate()).padStart(2, '0')}`;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#b0a899';
+  ctx.font = `28px ${fontSerif}`;
+  ctx.fillText(ds, W - 104, H - 60);
+
+  return canvas.toDataURL('image/png');
+};
+
 export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, data }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [selectedPreset, setSelectedPreset] = useState<PresetType>('cream');
@@ -57,6 +245,13 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, data })
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
+
+      // Book shares use the new "微光晕染" layout; other types keep the almanac below.
+      if (data.type === 'book') {
+        const url = await drawBookCard(ctx, canvas, data, selectedPreset, () => isSubscribed);
+        if (isSubscribed && url) setImgUrl(url);
+        return;
+      }
 
       // Pick a random cover if book cover is not provided
       const covers = [
@@ -504,9 +699,39 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, data })
 
           <div className="flex-1 space-y-4">
              <div className="p-4 bg-theme-sec/50 border border-theme-border rounded-xl">
-               <h3 className="text-sm font-semibold text-theme-primary mb-1">日历排版风格</h3>
-               <p className="text-xs text-theme-muted">灵感来自经典日历布局，配合优雅黑体与宋体排印。可用于社交媒体分享或收藏。</p>
+               <h3 className="text-sm font-semibold text-theme-primary mb-1">
+                 {data.type === 'book' ? '书籍卡片风格' : '日历排版风格'}
+               </h3>
+               <p className="text-xs text-theme-muted">
+                 {data.type === 'book'
+                   ? '真实书封悬浮于微光晕染之上，择一色系收藏今日读到的句子。'
+                   : '灵感来自经典日历布局，配合优雅黑体与宋体排印。可用于社交媒体分享或收藏。'}
+               </p>
              </div>
+             {data.type === 'book' && (
+               <div>
+                 <h3 className="text-sm font-semibold text-theme-primary mb-2">配色</h3>
+                 <div className="grid grid-cols-2 gap-2">
+                   {PRESETS.map((p) => (
+                     <button
+                       key={p.id}
+                       onClick={() => setSelectedPreset(p.id)}
+                       className={`group flex items-center gap-2 p-2 rounded-lg border text-left transition-all ${
+                         selectedPreset === p.id
+                           ? 'border-theme-accent ring-1 ring-theme-accent/40 bg-theme-sec'
+                           : 'border-theme-border hover:bg-theme-sec/60'
+                       }`}
+                     >
+                       <span className={`w-7 h-7 rounded-md shrink-0 border ${p.badgeClass}`} />
+                       <span className="min-w-0">
+                         <span className="block text-xs font-medium text-theme-primary truncate">{p.name}</span>
+                         <span className="block text-[10px] text-theme-muted truncate">{p.bgDesc}</span>
+                       </span>
+                     </button>
+                   ))}
+                 </div>
+               </div>
+             )}
           </div>
 
           {/* Interactive Share Call-to-actions */}
