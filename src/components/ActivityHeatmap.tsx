@@ -48,13 +48,14 @@ export const ActivityHeatmap: React.FC<ActivityHeatmapProps> = ({ data }) => {
     weeks.push(allDays.slice(i, i + 7));
   }
 
-  // To determine color levels: 0, 1-3, 4-9, 10-19, 20+
+  // Color levels follow the active theme via CSS variables (not Tailwind's
+  // dark: prefix, which tracks the OS setting rather than the in-app theme).
   const getColorClass = (count: number) => {
-    if (count === 0) return 'bg-gray-100 dark:bg-gray-800';
-    if (count < 3) return 'bg-orange-200 dark:bg-orange-900/40';
-    if (count < 7) return 'bg-orange-400 dark:bg-orange-700/60';
-    if (count < 15) return 'bg-orange-500 dark:bg-orange-600';
-    return 'bg-orange-600 dark:bg-orange-500';
+    if (count === 0) return 'bg-theme-heat-0';
+    if (count < 3) return 'bg-theme-heat-1';
+    if (count < 7) return 'bg-theme-heat-2';
+    if (count < 15) return 'bg-theme-heat-3';
+    return 'bg-theme-heat-4';
   };
 
   const months = ['一月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '十二月'];
@@ -107,11 +108,11 @@ export const ActivityHeatmap: React.FC<ActivityHeatmapProps> = ({ data }) => {
       </div>
       <div className="flex justify-end items-center gap-1 mt-2 text-xs text-theme-accent">
         <span>少</span>
-        <div className="w-[11px] h-[11px] rounded-[2px] bg-gray-100 dark:bg-gray-800" />
-        <div className="w-[11px] h-[11px] rounded-[2px] bg-orange-200 dark:bg-orange-900/40" />
-        <div className="w-[11px] h-[11px] rounded-[2px] bg-orange-400 dark:bg-orange-700/60" />
-        <div className="w-[11px] h-[11px] rounded-[2px] bg-orange-500 dark:bg-orange-600" />
-        <div className="w-[11px] h-[11px] rounded-[2px] bg-orange-600 dark:bg-orange-500" />
+        <div className="w-[11px] h-[11px] rounded-[2px] bg-theme-heat-0" />
+        <div className="w-[11px] h-[11px] rounded-[2px] bg-theme-heat-1" />
+        <div className="w-[11px] h-[11px] rounded-[2px] bg-theme-heat-2" />
+        <div className="w-[11px] h-[11px] rounded-[2px] bg-theme-heat-3" />
+        <div className="w-[11px] h-[11px] rounded-[2px] bg-theme-heat-4" />
         <span>多</span>
       </div>
     </div>

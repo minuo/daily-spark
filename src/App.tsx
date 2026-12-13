@@ -5,6 +5,8 @@ import { fetchQuote, fetchPoem, fetchBook, fetchIdiom } from './api';
 import { QuoteData, PoemData, BookData, IdiomData } from './data/fallback';
 import { Card } from './components/Card';
 import { useNotes } from './hooks/useNotes';
+import { useActivity } from './hooks/useActivity';
+import { ActivityHeatmap } from './components/ActivityHeatmap';
 import { ShareModal, ShareData } from './components/ShareModal';
 import { NoteModal } from './components/NoteModal';
 import { FocusMode } from './components/FocusMode';
@@ -76,6 +78,7 @@ export default function App() {
 
   // Notes states
   const { notes, addOrUpdateNote, deleteNote, getNoteByItemId } = useNotes();
+  const { activityMap } = useActivity(notes);
   const [showNotes, setShowNotes] = useState(false);
   const [noteTarget, setNoteTarget] = useState<{ type: any, item: any } | null>(null);
 
@@ -650,6 +653,7 @@ export default function App() {
       {/* Main Content */}
       <main className="max-w-4xl mx-auto px-4 py-8">
         {renderContent()}
+        <ActivityHeatmap data={activityMap} />
       </main>
 
       {/* Floating Action Button for Refresh */}

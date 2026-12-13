@@ -1,81 +1,51 @@
 import { useState, useEffect } from 'react';
-import { useNotes } from './useNotes';
+import type { NoteItem } from './useNotes';
 
-export const useActivity = () => {
-  const { notes } = useNotes();
-  const favorites = []; // Fallback empty array since useFavorites is missing
-  const [refreshes, setRefreshes] = useState<string[]>([]);
+const ACTIVITY_KEY = 'activity_refresh_log';
+
+const readLog = (): Record<string, number> => {
+  try {
+    const saved = localStorage.getItem(ACTIVITY_KEY);
+    return saved ? JSON.parse(saved) : {};
+  } catch {
+    return {};
+  }
+};
+
+const dateKey = (ts: number): string => {
+  const d = new Date(ts);
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, '0'),
+    String(d.getDate()).padStart(2, '0')
+  ].join('-');
+};
+
+export const useActivity = (notes: NoteItem[]) => {
+  const [refreshLog, setRefreshLog] = useState<Record<string, number>>(readLog);
 
   useEffect(() => {
-    const savedRefreshes = localStorage.getItem('weiguang_refreshes');
-    if (savedRefreshes) {
-      try {
-        setRefreshes(JSON.parse(savedRefreshes));
-      } catch (e) {
-        console.error('Failed to parse refreshes', e);
-      }
-    }
+    const sync = () => setRefreshLog(readLog());
+    window.addEventListener('activityLogUpdated', sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener('activityLogUpdated', sync);
+      window.removeEventListener('storage', sync);
+    };
   }, []);
 
-  const addRefresh = () => {
-    const today = new Date();
-    const dateStr = [
-      today.getFullYear(),
-      String(today.getMonth() + 1).padStart(2, '0'),
-      String(today.getDate()).padStart(2, '0')
-    ].join('-');
-    setRefreshes(prev => {
-      const newRefreshes = [...prev, dateStr];
-      localStorage.setItem('weiguang_refreshes', JSON.stringify(newRefreshes));
-      return newRefreshes;
-    });
-  };
+  // Merge refresh activity with note activity into one day -> count map.
+  const activityMap: Record<string, number> = { ...refreshLog };
+  notes.forEach((note) => {
+    if (note.createdAt) {
+      const key = dateKey(note.createdAt);
+      activityMap[key] = (activityMap[key] || 0) + 1;
+    }
+    if (note.updatedAt && note.updatedAt !== note.createdAt) {
+      const key = dateKey(note.updatedAt);
+      activityMap[key] = (activityMap[key] || 0) + 1;
+    }
+  });
 
-  const activityMap = () => {
-    const map: Record<string, number> = {};
-
-    const increment = (dateStrOrDate: Date | string) => {
-      let date: Date;
-      if (typeof dateStrOrDate === 'string') {
-        const parts = dateStrOrDate.split('-');
-        if (parts.length === 3) {
-          map[dateStrOrDate] = (map[dateStrOrDate] || 0) + 1;
-          return;
-        }
-        date = new Date(dateStrOrDate);
-      } else {
-        date = dateStrOrDate;
-      }
-      
-      if (isNaN(date.getTime())) return;
-
-      const dateStr = [
-        date.getFullYear(),
-        String(date.getMonth() + 1).padStart(2, '0'),
-        String(date.getDate()).padStart(2, '0')
-      ].join('-');
-      
-      map[dateStr] = (map[dateStr] || 0) + 1;
-    };
-
-    notes.forEach(note => {
-      if (note.createdAt) increment(new Date(note.createdAt));
-      if (note.updatedAt && note.updatedAt !== note.createdAt) increment(new Date(note.updatedAt));
-    });
-
-    favorites.forEach(fav => {
-      if (fav.addedAt) increment(new Date(fav.addedAt));
-    });
-
-    refreshes.forEach(dateStr => {
-      increment(new Date(dateStr));
-    });
-
-    return map;
-  };
-
-  return {
-    activityMap: activityMap(),
-    addRefresh
-  };
+  return { activityMap };
 };
